@@ -3,7 +3,7 @@
 macOS の日本語入力 [azooKey-Desktop](https://github.com/azooKey/azooKey-Desktop) の**入力中のキー操作**を、
 ATOK for Mac の [ATOKスタイル](https://atok.com/other/support/howtouse/mac/ap/pgs/ap_key.htm) にできるだけ近づける非公式パッチです。
 
-azooKey プロジェクトおよびジャストシステムとは関係ありません。ATOK は株式会社ジャストシステムの登録商標です。
+個人が作成した非公式パッチです。ATOK は株式会社ジャストシステムの登録商標です。
 
 - 対象: azooKey-Desktop の最新の stable と先行版（下の表）
 - 確認した環境: Apple Silicon、macOS 27.2、Xcode 27.2
@@ -26,32 +26,32 @@ azooKey プロジェクトおよびジャストシステムとは関係ありま
 
 | キー | このパッチ（ATOK風） | 本家 azooKey |
 |---|---|---|
-| Ctrl+U | ひらがな変換（F6） | なし |
+| Ctrl+U | ひらがな変換（F6） | — |
 | Ctrl+I | カタカナ変換（F7） | 文節を縮める |
 | Ctrl+O | 半角変換（F8） | 文節を伸ばす |
 | Ctrl+P | 全角英字変換（F9） | 上へ移動 |
-| Ctrl+@ | 半角英字変換（F10） | なし |
+| Ctrl+@ | 半角英字変換（F10） | — |
 | 変換中の ← / Ctrl+K | 文節を縮める | ← は無反応、Ctrl+K はカタカナ |
 | 変換中の → / Ctrl+L | 文節を伸ばす | → は確定、Ctrl+L は全角英字 |
 | 変換中の Shift+→ | 次の文節へ（先頭文節を確定） | 文節を伸ばす |
 | 変換中の ↓ / Ctrl+N | 部分確定 | 次の候補 |
-| 変換中の Ctrl+↓ / Ctrl+↑、Option+↓ / Option+↑ | 次候補 / 前候補 | なし |
-| 変換中の Option+Space / Option+Shift+Space | 次 / 前の候補群 | なし |
-| 変換中の BackSpace / Ctrl+H / Shift+Esc | 変換取消（文字は消さない） | BackSpace は1文字削除 |
+| 変換中の Ctrl+↓ / Ctrl+↑、Option+↓ / Option+↑ | 次候補 / 前候補 | — |
+| 変換中の Option+Space / Option+Shift+Space | 次 / 前の候補群 | — |
+| 変換中の BackSpace / Ctrl+H / Shift+Esc | 変換取消（入力した文字は残る） | BackSpace は1文字削除 |
 | 変換中の Esc | 全文字削除 | 変換取消 |
-| Ctrl+D | 学習した単語の削除 | なし |
-| Ctrl+Shift+Z | ひらがな入力へ | なし |
-| Ctrl+Shift+B / C | 英字入力へ | なし |
-| Ctrl+J、Ctrl+; | 何もしない | ひらがな / 半角カタカナ |
+| Ctrl+D | 学習した単語の削除 | — |
+| Ctrl+Shift+Z | ひらがな入力へ | — |
+| Ctrl+Shift+B / C | 英字入力へ | — |
+| Ctrl+J、Ctrl+; | 入力中の文字を保持 | ひらがな / 半角カタカナ |
 
 F6〜F10、Space、Shift+Space、Enter、Ctrl+M、Tab は本家のままです。
-何も入力していないときのキーは、これまで通りアプリに渡ります。
+入力を始める前のキーは、これまで通りアプリに渡ります。
 
-## ATOK と違うところ
+## 対応範囲
 
-- 前の文節には戻れません（Shift+← は無反応）。先頭・末尾の文節への移動（Ctrl/Option+←→）もありません。
-- 入力中（変換前）のカーソル移動はできません。← → は無反応です。
-- 辞書セット変換（F1〜F5）、再変換、確定アンドゥ、単語登録などのキーは未対応です。
+- 文節の移動は、次の文節へ進む一方向です（Shift+→）。
+- ← → は、変換を始めたあとの文節の区切り直しに使います。
+- このパッチの対象は上の表のキーです。辞書セット変換（F1〜F5）、再変換、確定アンドゥ、単語登録などは本家の動作のままです。
 - Ctrl+S は本家の「いい感じ変換」のままです（設定で変更できます）。
 - Ctrl+↑↓←→ は macOS の Mission Control が先に使います。使う場合は
   システム設定 > キーボード > キーボードショートカット > Mission Control で無効にしてください。
@@ -88,7 +88,7 @@ sudo ./install.sh
 
 その後ログアウトして再ログインし、システム設定 > キーボード > 入力ソース に azooKey を追加します。
 
-- `build.sh` の zip は公証（notarization）していないため、`install.sh` は隔離属性を外します。自分でビルドした zip だけに使ってください。
+- `build.sh` の zip は公証（notarization）前のビルドのため、`install.sh` が隔離属性を外します。自分でビルドした zip に使ってください。
 - 本家版と同じ識別子なので、本家版を上書きします。本家の `.pkg` を入れ直すと元に戻ります。
 - App Group の利用について macOS が確認を出すことがあります。
 

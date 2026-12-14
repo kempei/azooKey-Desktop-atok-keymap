@@ -40,7 +40,7 @@ if [ -n "$INSTALLER" ]; then
     productsign --sign "$INSTALLER" "$WORK/product.pkg" "$PKG"
 else
     cp "$WORK/product.pkg" "$PKG"
-    echo "注意: pkg は署名していません"
+    echo "注意: pkg は署名なしで作成しました"
 fi
 
 if [ -n "${NOTARY_PROFILE:-}" ]; then
