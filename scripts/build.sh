@@ -6,6 +6,7 @@
 # 本家の版は UPSTREAM_REF（タグやコミット）、出力先の名前は BUILD_NAME で指定する。例:
 #   UPSTREAM_REF=v0.1.5 BUILD_NAME=v0.1.5 ./scripts/build.sh
 # 先行版の Nagamochi を同梱するには、nagamochi-assets.sh を実行してから NAGAMOCHI_ASSETS_DIR を指定する。
+# 使うパッチのフォルダは PATCH_DIR で指定できる(未指定は patches/)。
 # 署名IDは SIGN_IDENTITY で指定できる。未指定ならキーチェーンの Developer ID Application、
 # それも無ければアドホック署名（-）になる。
 set -euo pipefail
@@ -43,7 +44,7 @@ model=azooKeyMac/Resources/gguf/ggml-model-Q5_K_M.gguf
 [ "$(stat -f%z "$model")" -gt 1000000 ] || { echo "モデルが取得できていません: $model" >&2; exit 1; }
 
 # 2. パッチ
-for patch in "$ROOT"/patches/*.patch; do
+for patch in "${PATCH_DIR:-$ROOT/patches}"/*.patch; do
     git apply --index "$patch"
 done
 

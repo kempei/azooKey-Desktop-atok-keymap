@@ -5,7 +5,7 @@ ATOK for Mac の [ATOKスタイル](https://atok.com/other/support/howtouse/mac/
 
 azooKey プロジェクトおよびジャストシステムとは関係ありません。ATOK は株式会社ジャストシステムの登録商標です。
 
-- 対象: azooKey-Desktop `v0.1.5`、`v0.1.6-beta.3+nagamochi`、`dbadddf`（2026-12-12）
+- 対象: azooKey-Desktop の最新の stable と先行版（下の表）
 - 確認した環境: Apple Silicon、macOS 27.2、Xcode 27.2
 - 確認した範囲: テストとビルド。インストールしてアプリ上で操作する確認はまだしていません。
 
@@ -14,10 +14,15 @@ azooKey プロジェクトおよびジャストシステムとは関係ありま
 ビルドせずに使う場合は、[Releases](https://github.com/kempei/azooKey-Desktop-atok-keymap/releases) の pkg（Apple Silicon 用、署名・公証済み）を開いてインストールします。
 その後ログアウトして再ログインし、システム設定 > キーボード > 入力ソース に azooKey を追加します。
 
+<!-- releases:start -->
 | 種類 | 本家の版 | Release |
 |---|---|---|
 | stable | `v0.1.5` | [v0.1.5-atok.1](https://github.com/kempei/azooKey-Desktop-atok-keymap/releases/tag/v0.1.5-atok.1) |
 | 先行版 | `v0.1.6-beta.3+nagamochi` | [v0.1.6-beta.3-nagamochi-atok.1](https://github.com/kempei/azooKey-Desktop-atok-keymap/releases/tag/v0.1.6-beta.3-nagamochi-atok.1) |
+<!-- releases:end -->
+
+本家の新しいリリースは毎日確認して、自動でビルド・公開しています。本家の最新の stable と先行版以外の Release は削除します。
+パッチを当てる場所が本家で変わった場合は、Claude Code がパッチを作り直して公開します(その Release には、レビューしていない旨を書きます)。
 
 ## 変わるキー
 
