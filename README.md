@@ -5,15 +5,19 @@ ATOK for Mac の [ATOKスタイル](https://atok.com/other/support/howtouse/mac/
 
 azooKey プロジェクトおよびジャストシステムとは関係ありません。ATOK は株式会社ジャストシステムの登録商標です。
 
-- 対象: azooKey-Desktop `dbadddf`（2026-12-12）
+- 対象: azooKey-Desktop `v0.1.5`、`v0.1.6-beta.3+nagamochi`、`dbadddf`（2026-12-12）
 - 確認した環境: Apple Silicon、macOS 27.2、Xcode 27.2
 - 確認した範囲: テストとビルド。インストールしてアプリ上で操作する確認はまだしていません。
 
 ## ダウンロード
 
-ビルドせずに使う場合は、[Releases](https://github.com/kempei/azooKey-Desktop-atok-keymap/releases) の
-`azooKeyMac-atok-arm64.pkg`（Apple Silicon 用、署名・公証済み）を開いてインストールします。
+ビルドせずに使う場合は、[Releases](https://github.com/kempei/azooKey-Desktop-atok-keymap/releases) の pkg（Apple Silicon 用、署名・公証済み）を開いてインストールします。
 その後ログアウトして再ログインし、システム設定 > キーボード > 入力ソース に azooKey を追加します。
+
+| 種類 | 本家の版 | Release |
+|---|---|---|
+| stable | `v0.1.5` | [v0.1.5-atok.1](https://github.com/kempei/azooKey-Desktop-atok-keymap/releases/tag/v0.1.5-atok.1) |
+| 先行版 | `v0.1.6-beta.3+nagamochi` | [v0.1.6-beta.3-nagamochi-atok.1](https://github.com/kempei/azooKey-Desktop-atok-keymap/releases/tag/v0.1.6-beta.3-nagamochi-atok.1) |
 
 ## 変わるキー
 
@@ -68,7 +72,7 @@ Xcode と git-lfs（`brew install git-lfs`）が必要です。変換モデル�
 ./scripts/build.sh --test
 ```
 
-`dist/azooKeyMac-atok-arm64.zip` ができます。署名は、キーチェーンに Developer ID Application があればそれを、
+`dist/main/azooKeyMac-atok-arm64.zip` ができます。署名は、キーチェーンに Developer ID Application があればそれを、
 無ければアドホック署名を使います（`SIGN_IDENTITY` で指定も可能）。
 
 ## 自分でビルドしたものをインストール
@@ -85,12 +89,30 @@ sudo ./install.sh
 - 本家版と同じ識別子なので、本家版を上書きします。本家の `.pkg` を入れ直すと元に戻ります。
 - App Group の利用について macOS が確認を出すことがあります。
 
+## 本家のリリース版を指定してビルドする
+
+Releases には、本家の stable と先行版それぞれにパッチを当てた pkg を置いています。同じものは次の手順で作れます。
+
+```bash
+UPSTREAM_REF=v0.1.5 BUILD_NAME=v0.1.5 ./scripts/build.sh --test
+```
+
+先行版（`+nagamochi`）は、追加のモデル（約79MB）と推論ライブラリが必要です（CMake を使います）。
+
+```bash
+./scripts/nagamochi-assets.sh
+```
+
+```bash
+UPSTREAM_REF=v0.1.6-beta.3+nagamochi BUILD_NAME=v0.1.6-beta.3-nagamochi NAGAMOCHI_ASSETS_DIR="$PWD/build/nagamochi-assets" ./scripts/build.sh --test
+```
+
 ## インストーラ（pkg）の作成
 
 `build.sh` の後に実行します。署名には Developer ID Installer 証明書、公証には `notarytool` のプロファイルが必要です。
 
 ```bash
-NOTARY_PROFILE=<プロファイル名> ./scripts/pkg.sh
+BUILD_NAME=<buildと同じ名前> NOTARY_PROFILE=<プロファイル名> ./scripts/pkg.sh
 ```
 
 ## ライセンス
