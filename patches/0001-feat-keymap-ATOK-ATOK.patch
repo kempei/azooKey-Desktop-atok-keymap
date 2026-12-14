@@ -1,0 +1,569 @@
+From 5d8159772652ec254af66ab4d168cb06ff0b1f0b Mon Sep 17 00:00:00 2001
+From: kempei <3960246+kempei@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 22:53:21 +0900
+Subject: [PATCH] =?UTF-8?q?feat(keymap):=20=E5=85=A5=E5=8A=9B=E4=B8=AD?=
+ =?UTF-8?q?=E3=81=AE=E3=82=AD=E3=83=BC=E5=89=B2=E3=82=8A=E5=BD=93=E3=81=A6?=
+ =?UTF-8?q?=E3=82=92ATOK=EF=BC=88ATOK=E3=82=B9=E3=82=BF=E3=82=A4=E3=83=AB?=
+ =?UTF-8?q?=EF=BC=89=E3=81=AB=E5=90=88=E3=82=8F=E3=81=9B=E3=82=8B?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- Control+U/I/O/P/@ を後変換（ひらがな/カタカナ/半角/全角英字/半角英字）にする
+- 変換中の←→（Control+K/L）を文節の区切り直しにする
+- 変換中の↓（Control+N）を部分確定、BackSpaceを変換取消、Escを全文字削除にする
+- Control+D、Control+Shift+Z/B/C などを追加する
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ .../Core/InputUtils/Actions/UserAction.swift  |  46 ++--
+ Core/Sources/Core/InputUtils/InputState.swift | 107 +++++++---
+ .../Core/InputUtils/KeyEventCore.swift        |   5 +
+ .../InputUtilsTests/ATOKKeyBindingTests.swift | 202 ++++++++++++++++++
+ .../ControlShortcutRoutingTests.swift         |  42 +---
+ 5 files changed, 316 insertions(+), 86 deletions(-)
+ create mode 100644 Core/Tests/CoreTests/InputUtilsTests/ATOKKeyBindingTests.swift
+
+diff --git a/Core/Sources/Core/InputUtils/Actions/UserAction.swift b/Core/Sources/Core/InputUtils/Actions/UserAction.swift
+index 294def3..3643ebd 100644
+--- a/Core/Sources/Core/InputUtils/Actions/UserAction.swift
++++ b/Core/Sources/Core/InputUtils/Actions/UserAction.swift
+@@ -140,32 +140,40 @@ public enum UserAction {
+                     where DiacriticAttacher.deadKeyList.contains(key) && inputLanguage == .english:
+                 return .deadKey(key)
+ 
+-            case ("h", [.control]): // Control + h
++            // ATOK（ATOKスタイル）に合わせたControl系のキー割り当て
++            // see: https://atok.com/other/support/howtouse/mac/ap/pgs/ap_key.htm
++            case ("h", [.control]): // Control + h: 前文字削除 / 変換取消
+                 return .backspace
+-            case ("p", [.control]): // Control + p
+-                return .navigation(.up)
+-            case ("m", [.control]): // Control + m
++            case ("m", [.control]): // Control + m: 確定
+                 return .enter
+-            case ("n", [.control]): // Control + n
++            case ("n", [.control]): // Control + n: 部分確定（↓と同じ）
+                 return .navigation(.down)
+-            case ("f", [.control]): // Control + f
++            case ("f", [.control]): // Control + f（ATOKに割り当てはないため従来通り）
+                 return .navigation(.right)
+-            case ("i", [.control]): // Control + i
+-                return .editSegment(-1)  // Shift segment cursor left
+-            case ("o", [.control]): // Control + o
+-                return .editSegment(1)  // Shift segment cursor right
+-            case ("l", [.control]): // Control + l
+-                return .function(.nine)
+-            case ("j", [.control]): // Control + j
++            case ("k", [.control]): // Control + k: ←と同じ
++                return .navigation(.left)
++            case ("l", [.control]): // Control + l: →と同じ
++                return .navigation(.right)
++            case ("u", [.control]): // Control + u: ひらがな後変換
+                 return .function(.six)
+-            case ("k", [.control]): // Control + k
++            case ("i", [.control]): // Control + i: カタカナ後変換
+                 return .function(.seven)
+-            case (";", [.control]): // Control + ;
++            case ("o", [.control]): // Control + o: 半角後変換
+                 return .function(.eight)
+-            case (":", [.control]): // Control + :
++            case ("p", [.control]): // Control + p: 全角英字後変換
++                return .function(.nine)
++            case ("@", [.control]), ("@", [.control, .shift]): // Control + @: 半角英字後変換（USキーボードはShiftを伴う）
+                 return .function(.ten)
+-            case ("'", [.control]): // Control + '
++            case (":", [.control]): // Control + :（ATOKに割り当てはないため従来通り）
+                 return .function(.ten)
++            case ("'", [.control]): // Control + '（ATOKに割り当てはないため従来通り）
++                return .function(.ten)
++            case ("d", [.control]): // Control + d: 単語削除
++                return .forget
++            case ("z", [.control, .shift]): // Shift + Control + z: ひらがな入力
++                return .かな
++            case ("b", [.control, .shift]), ("c", [.control, .shift]): // Shift + Control + b / c: 英字入力
++                return .英数
+             case ("u", [.control, .shift]): // Shift + Control + u
+                 return .startUnicodeInput
+ 
+@@ -207,10 +215,10 @@ public enum UserAction {
+             }
+         }
+ 
+-        if eventCore.modifierFlags.contains(.control), eventCore.keyCode != 51 {
++        if eventCore.modifierFlags.contains(.control), eventCore.keyCode != 51, !eventCore.isArrowKey {
+             // logicalKeyで既知のControlショートカットを処理した後、
+             // 後続の物理キー処理をする前に未定義のControl系をホストアプリへ渡す
+-            // Ctrl+Delete(keyCode 51)だけは.forgetとして下のDelete分岐で扱う
++            // Ctrl+Delete(keyCode 51)は.forget、Ctrl+矢印は.navigationとして下の分岐で扱う
+             return .unknown
+         }
+ 
+diff --git a/Core/Sources/Core/InputUtils/InputState.swift b/Core/Sources/Core/InputUtils/InputState.swift
+index cffb5f8..9b4e5a5 100644
+--- a/Core/Sources/Core/InputUtils/InputState.swift
++++ b/Core/Sources/Core/InputUtils/InputState.swift
+@@ -33,9 +33,13 @@ public enum InputState: Sendable, Hashable {
+                 break
+             case .navigation(let direction) where self == .composing || self == .previewing || self == .selecting || self == .replaceSuggestion:
+                 switch direction {
+-                case .up, .down, .left, .right:
++                case .up, .down:
++                    break // Option+↑↓は前候補・次候補
++                case .left, .right:
+                     return (.consume, .fallthrough)
+                 }
++            case .space where self == .composing || self == .previewing || self == .selecting || self == .replaceSuggestion:
++                break // Option+Spaceは変換・次の候補群
+             case .escape where self == .composing || self == .previewing || self == .selecting || self == .replaceSuggestion:
+                 return (.consume, .fallthrough)
+             case .英数 where self == .composing || self == .previewing || self == .selecting || self == .replaceSuggestion:
+@@ -208,14 +212,20 @@ public enum InputState: Sendable, Hashable {
+                 if event.modifierFlags.contains(.option) {
+                     return (.consume, .fallthrough)
+                 } else {
+-                    return (.removeLastMarkedText, .transition(.composing))
++                    // ATOKと同じく、変換中のBackSpaceは文字を消さず変換を取り消す
++                    return (.hideCandidateWindow, .transition(.composing))
+                 }
+             case .enter:
+                 return (.commitMarkedText, .transition(.none))
+             case .space:
+                 return (.enterCandidateSelectionMode, .transition(.selecting))
+             case .escape:
+-                return (.hideCandidateWindow, .transition(.composing))
++                // ATOKと同じく、Escは全文字削除、Shift+Escは変換取消
++                if event.modifierFlags.contains(.shift) {
++                    return (.hideCandidateWindow, .transition(.composing))
++                } else {
++                    return (.stopComposition, .transition(.none))
++                }
+             case let .function(function):
+                 switch function {
+                 case .six:
+@@ -236,16 +246,7 @@ public enum InputState: Sendable, Hashable {
+             case .forget, .tab:
+                 return (.consume, .fallthrough)
+             case .navigation(let direction):
+-                if direction == .down {
+-                    return (.enterCandidateSelectionMode, .transition(.selecting))
+-                } else if direction == .right && event.modifierFlags.contains(.shift) {
+-                    return (.editSegment(1), .transition(.selecting))
+-                } else if direction == .left && event.modifierFlags.contains(.shift) {
+-                    return (.editSegment(-1), .transition(.selecting))
+-                } else {
+-                    // ナビゲーションはハンドルしてしまう
+-                    return (.consume, .fallthrough)
+-                }
++                return Self.convertingNavigation(direction, event: event, isSelecting: false)
+             case .editSegment(let count):
+                 return (.editSegment(count), .transition(.selecting))
+             case .startUnicodeInput:
+@@ -270,15 +271,21 @@ public enum InputState: Sendable, Hashable {
+                 if event.modifierFlags.contains(.option) {
+                     return (.consume, .fallthrough)
+                 } else {
+-                    return (.removeLastMarkedText, .basedOnBackspace(ifIsEmpty: .none, ifIsNotEmpty: .composing))
++                    // ATOKと同じく、変換中のBackSpaceは文字を消さず変換を取り消す
++                    return Self.cancelSelection(liveConversionEnabled: liveConversionEnabled)
+                 }
+             case .escape:
+-                if liveConversionEnabled {
+-                    return (.hideCandidateWindow, .transition(.composing))
++                // ATOKと同じく、Escは全文字削除、Shift+Escは変換取消
++                if event.modifierFlags.contains(.shift) {
++                    return Self.cancelSelection(liveConversionEnabled: liveConversionEnabled)
+                 } else {
+-                    return (.enterFirstCandidatePreviewMode, .transition(.previewing))
++                    return (.stopComposition, .transition(.none))
+                 }
+             case .space:
++                // Option+Spaceは次の候補群、Option+Shift+Spaceは前の候補群
++                if event.modifierFlags.contains(.option) {
++                    return (.selectCandidatePage(event.modifierFlags.contains(.shift) ? -1 : 1), .fallthrough)
++                }
+                 // シフトが入っている場合は上に移動する
+                 if event.modifierFlags.contains(.shift) {
+                     return (.selectPrevCandidate, .fallthrough)
+@@ -286,21 +293,7 @@ public enum InputState: Sendable, Hashable {
+                     return (.selectNextCandidate, .fallthrough)
+                 }
+             case .navigation(let direction):
+-                if direction == .right {
+-                    if event.modifierFlags.contains(.shift) {
+-                        return (.editSegment(1), .fallthrough)
+-                    } else {
+-                        return (.submitSelectedCandidate, .basedOnSubmitCandidate(ifIsEmpty: .none, ifIsNotEmpty: .selecting))
+-                    }
+-                } else if direction == .left && event.modifierFlags.contains(.shift) {
+-                    return (.editSegment(-1), .fallthrough)
+-                } else if direction == .down {
+-                    return (.selectNextCandidate, .fallthrough)
+-                } else if direction == .up {
+-                    return (.selectPrevCandidate, .fallthrough)
+-                } else {
+-                    return (.consume, .fallthrough)
+-                }
++                return Self.convertingNavigation(direction, event: event, isSelecting: true)
+             case let .function(function):
+                 switch function {
+                 case .six:
+@@ -376,6 +369,9 @@ public enum InputState: Sendable, Hashable {
+                 return (.consume, .fallthrough)
+             case .startUnicodeInput:
+                 return (.hideReplaceSuggestionWindow, .transition(.unicodeInput("")))
++            case .function where event.modifierFlags.contains(.control):
++                // Control+u/i/o/pがホストアプリに渡らないようにする
++                return (.consume, .fallthrough)
+             case .unknown, .function, .number, .editSegment, .transformSelectedText, .deadKey:
+                 return (.fallthrough, .fallthrough)
+             }
+@@ -414,4 +410,51 @@ public enum InputState: Sendable, Hashable {
+             }
+         }
+     }
++
++    /// 変換取消（未確定の文字は残したまま、候補選択をやめる）
++    private static func cancelSelection(liveConversionEnabled: Bool) -> (ClientAction, ClientActionCallback) {
++        if liveConversionEnabled {
++            (.hideCandidateWindow, .transition(.composing))
++        } else {
++            (.enterFirstCandidatePreviewMode, .transition(.previewing))
++        }
++    }
++
++    /// 変換中（previewing / selecting）の矢印キーと、Control+k/l/nなどの同等キー
++    private static func convertingNavigation(
++        _ direction: UserAction.NavigationDirection,
++        event: KeyEventCore,
++        isSelecting: Bool
++    ) -> (ClientAction, ClientActionCallback) {
++        let shift = event.modifierFlags.contains(.shift)
++        // Control/Option併用の矢印キー。Control+kなどはここに含めない
++        let modifiedArrow = event.isArrowKey && !event.modifierFlags.isDisjoint(with: [.control, .option])
++        let enterSelection: (ClientAction, ClientActionCallback) = (.enterCandidateSelectionMode, .transition(.selecting))
++        let submit: (ClientAction, ClientActionCallback) = (.submitSelectedCandidate, .basedOnSubmitCandidate(ifIsEmpty: .none, ifIsNotEmpty: .selecting))
++        switch direction {
++        case .up:
++            return isSelecting ? (.selectPrevCandidate, .fallthrough) : (.consume, .fallthrough)
++        case .down:
++            guard isSelecting else {
++                return enterSelection
++            }
++            // Control/Option+↓は次候補、↓とControl+nは部分確定
++            return modifiedArrow ? (.selectNextCandidate, .fallthrough) : submit
++        case .left, .right:
++            let step = direction == .right ? 1 : -1
++            if modifiedArrow {
++                // Control+Shift+←→はローマ字単位の区切り直し。先頭・末尾の文節への移動は未対応
++                return shift ? (.editSegment(step), .transition(.selecting)) : (.consume, .fallthrough)
++            }
++            if shift {
++                // 注目文節の移動。azooKeyは前の文節に戻れないため、次への移動（＝先頭文節の確定）のみ
++                guard direction == .right else {
++                    return (.consume, .fallthrough)
++                }
++                return isSelecting ? submit : enterSelection
++            }
++            // ←→は文節の区切り直し
++            return (.editSegment(step), .transition(.selecting))
++        }
++    }
+ }
+diff --git a/Core/Sources/Core/InputUtils/KeyEventCore.swift b/Core/Sources/Core/InputUtils/KeyEventCore.swift
+index 8447272..29da363 100644
+--- a/Core/Sources/Core/InputUtils/KeyEventCore.swift
++++ b/Core/Sources/Core/InputUtils/KeyEventCore.swift
+@@ -22,4 +22,9 @@ public struct KeyEventCore: Codable, Sendable, Equatable {
+     public var characters: String?
+     public var charactersIgnoringModifiers: String?
+     public var keyCode: UInt16
++
++    /// 物理的な矢印キーかどうか。Control+kなどの「矢印と同じ働きをするキー」とは区別する
++    var isArrowKey: Bool {
++        (123...126).contains(keyCode)
++    }
+ }
+diff --git a/Core/Tests/CoreTests/InputUtilsTests/ATOKKeyBindingTests.swift b/Core/Tests/CoreTests/InputUtilsTests/ATOKKeyBindingTests.swift
+new file mode 100644
+index 0000000..a58498a
+--- /dev/null
++++ b/Core/Tests/CoreTests/InputUtilsTests/ATOKKeyBindingTests.swift
+@@ -0,0 +1,202 @@
++@testable import Core
++import Testing
++
++// ATOK（ATOKスタイル）に合わせたキー割り当てのテスト。
++// 「キー入力 + 入力状態」から「実行される操作 + 次の状態」までを通して確認する。
++// 基準: https://atok.com/other/support/howtouse/mac/ap/pgs/ap_key.htm
++//
++// 実行: cd Core && swift test --filter ATOKKeyBindingTests
++
++private struct Key: Sendable, CustomTestStringConvertible {
++    var name: String
++    var logicalKey: String?
++    var keyCode: UInt16
++    var modifiers: KeyEventCore.ModifierFlag
++
++    var testDescription: String {
++        name
++    }
++
++    var event: KeyEventCore {
++        KeyEventCore(modifierFlags: modifiers, characters: logicalKey, charactersIgnoringModifiers: logicalKey, keyCode: keyCode)
++    }
++
++    static func ctrl(_ key: String, _ keyCode: UInt16, shift: Bool = false) -> Key {
++        Key(name: "Ctrl+\(shift ? "Shift+" : "")\(key)", logicalKey: key, keyCode: keyCode, modifiers: shift ? [.control, .shift] : [.control])
++    }
++
++    static func special(_ name: String, _ keyCode: UInt16, _ modifiers: KeyEventCore.ModifierFlag = []) -> Key {
++        Key(name: name, logicalKey: nil, keyCode: keyCode, modifiers: modifiers)
++    }
++}
++
++private let left = Key.special("←", 123)
++private let right = Key.special("→", 124)
++private let down = Key.special("↓", 125)
++private let up = Key.special("↑", 126)
++private let backspace = Key.special("BackSpace", 51)
++private let escape = Key.special("Esc", 53)
++private let ctrlK = Key.ctrl("k", 40)
++private let ctrlL = Key.ctrl("l", 37)
++private let ctrlN = Key.ctrl("n", 45)
++private let ctrlH = Key.ctrl("h", 4)
++
++private func run(_ key: Key, in state: InputState, liveConversion: Bool = true) -> String {
++    let userAction = UserAction.getUserAction(
++        eventCore: key.event,
++        inputLanguage: .japanese,
++        typeBackSlash: false,
++        transformShortcut: .defaultTransformShortcut
++    )
++    let (action, callback) = state.event(
++        eventCore: key.event,
++        userAction: userAction,
++        inputLanguage: .japanese,
++        liveConversionEnabled: liveConversion,
++        enableDebugWindow: false,
++        enableSuggestion: false
++    )
++    return describe(action, callback)
++}
++
++private func describe(_ action: ClientAction, _ callback: ClientActionCallback) -> String {
++    "\(action) / \(callback)"
++}
++
++private var toSelecting: ClientActionCallback { ClientActionCallback.transition(.selecting) }
++private var toComposing: ClientActionCallback { ClientActionCallback.transition(.composing) }
++private var toNone: ClientActionCallback { ClientActionCallback.transition(.none) }
++private let partialCommit = describe(.submitSelectedCandidate, .basedOnSubmitCandidate(ifIsEmpty: .none, ifIsNotEmpty: .selecting))
++
++// MARK: - 後変換
++
++// ClientActionはSendableではないため、期待値は名前で渡す
++private let postConversions: [(Key, String)] = [
++    (.ctrl("u", 32), "submitHiraganaCandidate"),
++    (.ctrl("i", 34), "submitKatakanaCandidate"),
++    (.ctrl("o", 31), "submitHankakuKatakanaCandidate"),
++    (.ctrl("p", 35), "submitFullWidthRomanCandidate"),
++    (.ctrl("@", 33), "submitHalfWidthRomanCandidate"),
++    (.ctrl("@", 19, shift: true), "submitHalfWidthRomanCandidate"),
++    (.special("F6", 97), "submitHiraganaCandidate"),
++    (.special("F7", 98), "submitKatakanaCandidate"),
++    (.special("F8", 100), "submitHankakuKatakanaCandidate"),
++    (.special("F9", 101), "submitFullWidthRomanCandidate"),
++    (.special("F10", 109), "submitHalfWidthRomanCandidate")
++]
++
++@Test(arguments: postConversions)
++private func atokPostConversion(key: Key, expected: String) {
++    #expect(run(key, in: .composing) == "\(expected) / \(toNone)")
++    #expect(run(key, in: .previewing) == "\(expected) / \(toNone)")
++    #expect(run(key, in: .selecting) == "\(expected) / \(ClientActionCallback.basedOnSubmitCandidate(ifIsEmpty: .none, ifIsNotEmpty: .selecting))")
++}
++
++// MARK: - 変換中の操作
++
++@Test(arguments: [left, ctrlK])
++private func atokShrinkSegment(key: Key) {
++    for state in [InputState.previewing, .selecting] {
++        #expect(run(key, in: state) == describe(.editSegment(-1), toSelecting))
++    }
++}
++
++@Test(arguments: [right, ctrlL])
++private func atokExtendSegment(key: Key) {
++    for state in [InputState.previewing, .selecting] {
++        #expect(run(key, in: state) == describe(.editSegment(1), toSelecting))
++    }
++}
++
++@Test private func atokRomajiUnitSegmentEdit() {
++    #expect(run(.special("Ctrl+Shift+←", 123, [.control, .shift]), in: .selecting) == describe(.editSegment(-1), toSelecting))
++    #expect(run(.special("Ctrl+Shift+→", 124, [.control, .shift]), in: .selecting) == describe(.editSegment(1), toSelecting))
++}
++
++@Test private func atokFocusNextSegment() {
++    let shiftRight = Key.special("Shift+→", 124, [.shift])
++    let shiftLeft = Key.special("Shift+←", 123, [.shift])
++    #expect(run(shiftRight, in: .selecting) == partialCommit)
++    #expect(run(shiftRight, in: .previewing) == describe(.enterCandidateSelectionMode, toSelecting))
++    #expect(run(shiftLeft, in: .selecting) == describe(.consume, .fallthrough))
++}
++
++@Test(arguments: [down, ctrlN])
++private func atokPartialCommit(key: Key) {
++    #expect(run(key, in: .selecting) == partialCommit)
++}
++
++@Test(arguments: [
++    Key.special("Ctrl+↓", 125, [.control]),
++    Key.special("Option+↓", 125, [.option]),
++    Key.special("Space", 49)
++])
++private func atokNextCandidate(key: Key) {
++    #expect(run(key, in: .selecting) == describe(.selectNextCandidate, .fallthrough))
++}
++
++@Test(arguments: [
++    up,
++    Key.special("Ctrl+↑", 126, [.control]),
++    Key.special("Option+↑", 126, [.option]),
++    Key.special("Shift+Space", 49, [.shift])
++])
++private func atokPreviousCandidate(key: Key) {
++    #expect(run(key, in: .selecting) == describe(.selectPrevCandidate, .fallthrough))
++}
++
++@Test private func atokCandidatePage() {
++    #expect(run(.special("Option+Space", 49, [.option]), in: .selecting) == describe(.selectCandidatePage(1), .fallthrough))
++    #expect(run(.special("Option+Shift+Space", 49, [.option, .shift]), in: .selecting) == describe(.selectCandidatePage(-1), .fallthrough))
++}
++
++@Test(arguments: [backspace, ctrlH, Key.special("Shift+Esc", 53, [.shift])])
++private func atokCancelConversion(key: Key) {
++    #expect(run(key, in: .previewing) == describe(.hideCandidateWindow, toComposing))
++    #expect(run(key, in: .selecting) == describe(.hideCandidateWindow, toComposing))
++    #expect(run(key, in: .selecting, liveConversion: false) == describe(.enterFirstCandidatePreviewMode, .transition(.previewing)))
++}
++
++@Test private func atokEscapeDeletesEverything() {
++    for state in [InputState.composing, .previewing, .selecting] {
++        #expect(run(escape, in: state) == describe(.stopComposition, toNone))
++    }
++}
++
++// MARK: - 入力中の操作
++
++@Test(arguments: [backspace, ctrlH])
++private func atokDeletePreviousCharacter(key: Key) {
++    #expect(run(key, in: .composing) == describe(.removeLastMarkedText, .basedOnBackspace(ifIsEmpty: .none, ifIsNotEmpty: .composing)))
++}
++
++@Test private func atokForgetWord() {
++    #expect(run(.ctrl("d", 2), in: .selecting) == describe(.forgetMemory, .fallthrough))
++}
++
++@Test private func atokInputModeSwitch() {
++    #expect(run(.ctrl("z", 6, shift: true), in: .composing) == describe(.selectInputLanguage(.japanese), .fallthrough))
++    #expect(run(.ctrl("b", 11, shift: true), in: .composing) == describe(.selectInputLanguage(.english), .fallthrough))
++    #expect(run(.ctrl("c", 8, shift: true), in: .composing) == describe(.selectInputLanguage(.english), .fallthrough))
++}
++
++// MARK: - azooKey独自の割り当てを外したキー
++
++@Test(arguments: [Key.ctrl("j", 38), .ctrl(";", 41)])
++private func removedBindingsDoNotConvert(key: Key) {
++    for state in [InputState.composing, .previewing, .selecting] {
++        #expect(run(key, in: state) == describe(.consume, .fallthrough))
++    }
++}
++
++// MARK: - 未入力時はアプリ側のショートカットを邪魔しない
++
++@Test(arguments: [
++    ctrlK, ctrlL, ctrlN, ctrlH,
++    .ctrl("u", 32), .ctrl("i", 34), .ctrl("o", 31), .ctrl("p", 35), .ctrl("d", 2),
++    .special("Ctrl+←", 123, [.control]),
++    .special("Ctrl+↓", 125, [.control])
++])
++private func noCompositionFallsThrough(key: Key) {
++    #expect(run(key, in: .none) == describe(.fallthrough, .fallthrough))
++}
+diff --git a/Core/Tests/CoreTests/InputUtilsTests/ControlShortcutRoutingTests.swift b/Core/Tests/CoreTests/InputUtilsTests/ControlShortcutRoutingTests.swift
+index 03b820f..720e4ae 100644
+--- a/Core/Tests/CoreTests/InputUtilsTests/ControlShortcutRoutingTests.swift
++++ b/Core/Tests/CoreTests/InputUtilsTests/ControlShortcutRoutingTests.swift
+@@ -85,20 +85,6 @@ private func makeControlEvent(
+         Issue.record("Expected Ctrl+Space to be unknown, got \(controlSpace)")
+         return
+     }
+-
+-    let controlLeft = UserAction.getUserAction(
+-        eventCore: makeControlEvent(
+-            logicalKey: nil,
+-            characters: nil,
+-            modifiers: [.control],
+-            keyCode: 123
+-        ),
+-        inputLanguage: .japanese
+-    )
+-    guard case .unknown = controlLeft else {
+-        Issue.record("Expected Ctrl+Left to be unknown, got \(controlLeft)")
+-        return
+-    }
+ }
+ 
+ @Test func testKnownControlShortcutsKeepTheirActions() {
+@@ -130,31 +116,17 @@ private func makeControlEvent(
+         return
+     }
+ 
+-    let controlJ = UserAction.getUserAction(
++    let controlU = UserAction.getUserAction(
+         eventCore: makeControlEvent(
+-            logicalKey: "j",
+-            characters: "\n",
+-            modifiers: [.control],
+-            keyCode: 38
+-        ),
+-        inputLanguage: .japanese
+-    )
+-    guard case .function(.six) = controlJ else {
+-        Issue.record("Expected Ctrl+J to be function(.six), got \(controlJ)")
+-        return
+-    }
+-
+-    let controlSemicolon = UserAction.getUserAction(
+-        eventCore: makeControlEvent(
+-            logicalKey: ";",
+-            characters: ";",
++            logicalKey: "u",
++            characters: "\u{15}",
+             modifiers: [.control],
+-            keyCode: 41
++            keyCode: 32
+         ),
+         inputLanguage: .japanese
+     )
+-    guard case .function(.eight) = controlSemicolon else {
+-        Issue.record("Expected Ctrl+; to be function(.eight), got \(controlSemicolon)")
++    guard case .function(.six) = controlU else {
++        Issue.record("Expected Ctrl+U to be function(.six), got \(controlU)")
+         return
+     }
+ 
+@@ -358,7 +330,7 @@ private func makeControlEvent(
+         return
+     }
+ 
+-    let states: [InputState] = [.composing, .previewing, .selecting]
++    let states: [InputState] = [.composing]
+     for state in states {
+         let (leftAction, _) = state.event(
+             eventCore: shiftLeftEvent,
+-- 
+2.54.0 (Apple Git-157)
+
