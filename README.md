@@ -9,6 +9,12 @@ azooKey プロジェクトおよびジャストシステムとは関係ありま
 - 確認した環境: Apple Silicon、macOS 27.2、Xcode 27.2
 - 確認した範囲: テストとビルド。インストールしてアプリ上で操作する確認はまだしていません。
 
+## ダウンロード
+
+ビルドせずに使う場合は、[Releases](https://github.com/kempei/azooKey-Desktop-atok-keymap/releases) の
+`azooKeyMac-atok-arm64.pkg`（Apple Silicon 用、署名・公証済み）を開いてインストールします。
+その後ログアウトして再ログインし、システム設定 > キーボード > 入力ソース に azooKey を追加します。
+
 ## 変わるキー
 
 | キー | このパッチ（ATOK風） | 本家 azooKey |
@@ -65,7 +71,7 @@ Xcode と git-lfs（`brew install git-lfs`）が必要です。変換モデル�
 `dist/azooKeyMac-atok-arm64.zip` ができます。署名は、キーチェーンに Developer ID Application があればそれを、
 無ければアドホック署名を使います（`SIGN_IDENTITY` で指定も可能）。
 
-## インストール
+## 自分でビルドしたものをインストール
 
 zip を展開したフォルダで実行します。別の Mac には zip をコピーするだけで、Xcode は不要です。
 
@@ -75,9 +81,17 @@ sudo ./install.sh
 
 その後ログアウトして再ログインし、システム設定 > キーボード > 入力ソース に azooKey を追加します。
 
-- ビルドは公証（notarization）していないため、`install.sh` は隔離属性を外します。自分でビルドした zip だけに使ってください。
+- `build.sh` の zip は公証（notarization）していないため、`install.sh` は隔離属性を外します。自分でビルドした zip だけに使ってください。
 - 本家版と同じ識別子なので、本家版を上書きします。本家の `.pkg` を入れ直すと元に戻ります。
 - App Group の利用について macOS が確認を出すことがあります。
+
+## インストーラ（pkg）の作成
+
+`build.sh` の後に実行します。署名には Developer ID Installer 証明書、公証には `notarytool` のプロファイルが必要です。
+
+```bash
+NOTARY_PROFILE=<プロファイル名> ./scripts/pkg.sh
+```
 
 ## ライセンス
 
